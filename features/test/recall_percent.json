@@ -1,0 +1,15 @@
+{
+  "image_to_image": null,
+  "image_to_text": {
+    "R@1": 70.9,
+    "R@5": 91.9
+  },
+  "text_to_image": {
+    "R@1": 53.66,
+    "R@5": 80.72
+  },
+  "text_to_text": {
+    "R@1": 57.62,
+    "R@5": 78.52
+  }
+}
