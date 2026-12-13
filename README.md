@@ -2,7 +2,7 @@
 
 Compare pretrained **CLIP ViT-B/32** with **Model 1**, a frozen ResNet-50 and a trainable LSTM aligned using symmetric CLIP contrastive loss. Both models rank images and captions from the same held-out test split.
 
-[Reference scores](#reference-test-results) · [Workflow diagram](flickr8k_flow_week1.png) · [Evaluate an existing run](#evaluate-an-existing-run)
+[Functional guide](docs/functional-guide.md) · [Word copy](docs/Flickr8k-Functional-Guide.docx) · [Reference scores](#reference-test-results) · [Workflow diagram](flickr8k_flow_week1.png) · [Evaluate an existing run](#evaluate-an-existing-run)
 
 ## 1. Set up the project
 
