@@ -10,3 +10,5 @@ __pycache__/
 *.tmp
 *.npy
 features/*/index.jsonl
+
+/vit_gpt2/weights/

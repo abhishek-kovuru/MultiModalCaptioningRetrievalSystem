@@ -10,7 +10,7 @@ import torch
 from torch import nn
 import torch.nn.functional as F
 
-OUT = Path('model1')
+OUT = Path('resnet50_lstm')
 DEVICE = 'cuda' if torch.cuda.is_available() else 'mps' if torch.backends.mps.is_available() else 'cpu'
 
 
@@ -93,12 +93,13 @@ def evaluate(model, dataset, include_t2t=False):
     return result
 
 
-def train(epochs):
+def train(epochs, model_class=ResNetLSTM, out=OUT):
+    out.mkdir(parents=True, exist_ok=True)
     torch.manual_seed(42)
     vocab = vocabulary()
     x,c = data('train',vocab)
     validation = data('validation',vocab)
-    model = ResNetLSTM(len(vocab)).to(DEVICE)
+    model = model_class(len(vocab)).to(DEVICE)
     optimizer = torch.optim.AdamW(model.parameters(),lr=0.001)
     offsets = torch.randint(5,(len(x),))
     best = -1
@@ -124,23 +125,23 @@ def train(epochs):
         score = sum(metrics.values())
         if score > best:
             best = score
-            torch.save(dict(state=model.state_dict(),vocab=vocab,**row),OUT/'best.tmp')
-            (OUT/'best.tmp').replace(OUT/'best.pt')
-        (OUT/'history.json').write_text(json.dumps(history,indent=2))
+            torch.save(dict(state=model.state_dict(),vocab=vocab,**row),out/'best.tmp')
+            (out/'best.tmp').replace(out/'best.pt')
+        (out/'history.json').write_text(json.dumps(history,indent=2))
 
 
-def test():
-    checkpoint = torch.load(OUT/'best.pt',map_location='cpu',weights_only=True)
+def test(model_class=ResNetLSTM, out=OUT):
+    checkpoint = torch.load(out/'best.pt',map_location='cpu',weights_only=True)
     vocab = checkpoint['vocab']
-    model = ResNetLSTM(len(vocab))
+    model = model_class(len(vocab))
     model.load_state_dict(checkpoint['state'])
     metrics = evaluate(model.to(DEVICE),data('test',vocab),include_t2t=True)
     result = dict(best_epoch=checkpoint['epoch'],test_percent=metrics)
     print(result)
-    (OUT/'test.json').write_text(json.dumps(result,indent=2))
+    (out/'test.json').write_text(json.dumps(result,indent=2))
 
 
-if __name__ == '__main__':
+def main(model_class=ResNetLSTM, out=OUT):
     parser = argparse.ArgumentParser()
     parser.add_argument('--epochs',type=int,default=10)
     parser.add_argument('--test-only',action='store_true')
@@ -149,5 +150,9 @@ if __name__ == '__main__':
     if not args.test_only:
         if args.epochs < 1:
             parser.error('epochs must be positive')
-        train(args.epochs)
-    test()
+        train(args.epochs, model_class, out)
+    test(model_class, out)
+
+
+if __name__ == '__main__':
+    main()

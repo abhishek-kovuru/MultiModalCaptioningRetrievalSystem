@@ -16,9 +16,9 @@ def main():
     net.eval().to(device)
     transform = weights.transforms()
     print('Frozen ResNet-50', device)
-    Path('model1').mkdir(exist_ok=True)
+    Path('resnet50_lstm').mkdir(exist_ok=True)
     for split in ('validation', 'test', 'train'):
-        dest = Path(f'model1/{split}_resnet50.pt')
+        dest = Path(f'resnet50_lstm/{split}_resnet50.pt')
         names = [json.loads(line)['path'] for line in Path(f'features/{split}/index.jsonl').read_text().splitlines()]
         if dest.exists() and torch.load(dest, weights_only=True)['paths'] == names:
             continue

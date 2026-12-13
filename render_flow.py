@@ -1,77 +1,105 @@
-from PIL import Image,ImageDraw,ImageFont
-im=Image.new('RGB',(2800,3200),'white')
-d=ImageDraw.Draw(im)
-N='#15324b';B='#21589f';G='#006e62';S='#51697e';W='white'
-def box(x,y,w,h,c):
- d.rounded_rectangle(((x-w/2)*2,2*y,(x+w/2)*2,2*(y+h)),24,c)
-def t(x,y,a,n=22,c=N,b=0):
- f=ImageFont.truetype('/System/Library/Fonts/Supplemental/Arial'+(' Bold' if b else '')+'.ttf',2*n)
- d.text((2*x,2*y),a,font=f,anchor='mm',fill=c)
-def line(*p):
- d.line([(2*x,2*y) for x,y in p],fill=S,width=6)
-def arrow(x,y,z):
- line((x,y),(x,z-8))
- d.polygon([(2*x,2*z),(2*x-16,2*z-24),(2*x+16,2*z-24)],fill=S)
-t(700,52,'Flickr8k multimodal retrieval',46,N,1)
-t(700,104,'Hugging Face   /   8,000 images   /   40,000 captions   /   5 captions per image',24,S)
-for x,a,b in [(260,'Training','6,000 images · 30,000 captions'),(700,'Validation','1,000 images · 5,000 captions'),(1140,'Test','1,000 images · 5,000 captions')]:
- box(x,145,420,98,'#edf3f8')
- t(x,175,a,25,N,1)
- t(x,214,b,22,S)
-for x in (260,700,1140):line((x,243),(x,270))
-line((260,270),(1140,270))
-for x,c,bg,title,sub,enc,steps in [
-(365,B,'#eaf2ff','Pretrained CLIP ViT-B/32','Baseline · No Flickr8k training',[
-('Image encoder','ViT-B/32','512-D projection'),('Text encoder','Transformer','512-D projection')],[
-('Normalize image and text vectors','L2 normalization in a shared 512-D space'),
-('Save embeddings for each split','NumPy arrays and a caption index'),
-('Load test embeddings','1,000 image vectors and 5,000 caption vectors')]),
-(1035,G,'#e3f5f0','Model 1 · ResNet-50 + LSTM','Train on the original Flickr8k images and captions',[
-('Frozen ResNet-50','2,048-D features','256-D projection'),('Trainable LSTM','192-D word vectors','Mean pool · project to 256-D')],[
-('Normalize and compare vectors','Cosine similarity with a learned temperature'),
-('Train with symmetric CLIP loss','AdamW · 10 epochs · up to 128 pairs per batch'),
-('Select by validation recall','Reload epoch 10 weights and encode the test split')])]:
- arrow(x,270,300)
- box(x,300,630,100,c)
- t(x,332,title,29,W,1)
- t(x,371,sub,22,W)
- for u,(a,b,e) in zip([x-162,x+162],enc):
-  arrow(u,400,435)
-  box(u,435,306,133,bg)
-  t(u,466,a,24,c,1)
-  t(u,503,b)
-  t(u,541,e,20)
-  line((u,568),(u,590),(x,590))
- arrow(x,590,617)
- for i,(a,b) in enumerate(steps):
-  y=617+133*i
-  box(x,y,630,98,bg)
-  t(x,y+31,a,25,c,1)
-  t(x,y+69,b)
-  if i<2:arrow(x,y+98,y+133)
- line((x,981),(x,1005),(700,1005))
-arrow(700,1005,1035)
-box(700,1035,1300,135,N)
-t(700,1067,'Test queries against the test gallery',30,W,1)
-t(700,1109,'Rank by cosine similarity within each model. Measure Recall@1 and Recall@5.',23,W)
-t(700,1144,'For text-to-text retrieval, exclude the query and count the other four captions of its image as matches.',21,W)
-arrow(700,1170,1203)
-for x,a,c in [(650,'Pretrained CLIP',B),(1110,'ResNet-50 + LSTM',G)]:
- t(x,1230,a,26,c,1)
- t(x-105,1270,'R@1',22,S,1)
- t(x+105,1270,'R@5',22,S,1)
-t(214,1270,'Retrieval task',22,S,1)
+"""Render the four Flickr8k retrieval paths using the saved test reports."""
 import json
-from pathlib import Path
-clip=json.loads(Path('features/test/recall_percent.json').read_text())
-m=json.loads(Path('model1/test.json').read_text())['test_percent']
-for i,(k,p) in enumerate([('image_to_text','i2t'),('text_to_image','t2i'),('text_to_text','t2t'),('image_to_image','i2i')]):
- y=1323+i*54
- if i%2==0:box(700,y-27,1300,54,'#eef4f8')
- t(214,y,k.replace('_',' ').capitalize(),23,N,1)
- for j,r in enumerate(['R@1','R@5']):
-  for x,v,c in [(545,(clip[k] or {}).get(r),B),(1005,m.get(p+'_'+r),G)]:
-   t(x+j*210,y,'N/A' if v is None else f'{v:.2f}%',24,c,1)
-t(700,1558,'Image-to-image recall is unavailable because Flickr8k has no similarity labels for distinct images.',22,S)
-im.save('flickr8k_flow.png',dpi=(300,300))
-im.resize((700,800)).save('/private/tmp/flow_preview.png')
+from PIL import Image, ImageDraw, ImageFont
+from render_results import ROOT, MODELS, TASKS, reports
+
+INK, GRAY = '#112D48', '#486076'
+COLORS = ['#21589F', '#006D60', '#604396', '#974818']
+PALE = ['#EBF3FF', '#E2F5EF', '#F2EEFC', '#FFF1E5']
+CENTERS = [230, 610, 990, 1370]
+STAGES = [
+    [('ViT-B/32', 'Image Transformer'), ('Text Transformer', 'Up to 77 tokens'),
+     ('512-D embeddings', 'L2 normalization'), ('Pretrained weights', 'No Flickr8k training')],
+    [('Frozen ResNet-50', '2,048-D image features'), ('Trainable LSTM', 'Mean of valid word states'),
+     ('256-D embeddings', 'Learn both projections'), ('Symmetric CLIP loss', 'Train LSTM and projections')],
+    [('Frozen ResNet-50', '2,048-D image features'), ('Trainable LSTM', 'Attention over word states'),
+     ('256-D embeddings', 'Learn both projections'), ('Symmetric CLIP loss', 'Train attention and LSTM')],
+    [('Frozen ViT-B/16', '768-D image CLS vector'), ('Frozen GPT-2 Small', 'Last valid token state'),
+     ('256-D embeddings', 'Learn both projections'), ('Symmetric CLIP loss', 'Tune projections and scale')],
+]
+
+
+def render():
+    image = Image.new('RGB', (3200, 3260), 'white')
+    d = ImageDraw.Draw(image)
+
+    def box(x,y,w,h,fill):
+        d.rounded_rectangle((2*x-w,2*y,2*x+w,2*(y+h)),radius=22,fill=fill)
+
+    def text(x,y,label,size=24,color=INK,bold=False,width=1500):
+        font = ImageFont.truetype('Arial Bold.ttf' if bold else 'Arial.ttf',size*2)
+        assert font.getlength(label) < width*2, label
+        d.text((2*x,2*y),label,font=font,fill=color,anchor='mm')
+
+    def line(x,y,u,v):
+        d.line((2*x,2*y,2*u,2*v),fill=GRAY,width=5)
+
+    def arrow(x,y,end):
+        line(x,y,x,end-7)
+        d.polygon([(2*x,2*end),(2*x-15,2*end-21),(2*x+15,2*end-21)],fill=GRAY)
+
+    text(800,56,'Flickr8k multimodal retrieval',48,INK,True)
+    text(800,110,'8,000 images   /   40,000 captions   /   5 captions per image',27,GRAY)
+    for x,title,desc in [(300,'Training · 6,000 images','30,000 captions'),
+                         (800,'Validation · 1,000 images','5,000 captions'),
+                         (1300,'Test · 1,000 images','5,000 captions')]:
+        box(x,152,480,96,'#EFF4F8')
+        text(x,184,title,26,INK,True)
+        text(x,220,desc,23,GRAY)
+    text(800,290,'Each model encodes images and captions independently, then compares their normalized vectors.',25)
+    line(230,330,1370,330)
+    line(800,313,800,330)
+    results = list(reports())
+    for i,(name,detail,_) in enumerate(results):
+        x,c,bg = CENTERS[i],COLORS[i],PALE[i]
+        arrow(x,330,361)
+        box(x,361,360,104,c)
+        text(x,396,name,27,'white',True,345)
+        text(x,435,detail,23,'white')
+        # Both encoder inputs share a single block. Neither feeds the other.
+        arrow(x,465,500)
+        box(x,500,360,244,bg)
+        for j,(title,description) in enumerate(STAGES[i][:2]):
+            y = 500 + 122*j
+            text(x,y+24,['IMAGE','TEXT'][j],17,c,True)
+            text(x,y+58,title,25,INK,True,344)
+            text(x,y+94,description,22,GRAY,False,344)
+        line(x-151,622,x+151,622)
+        for j,(title,description) in enumerate(STAGES[i][2:]):
+            y=779+133*j
+            arrow(x,y-35,y)
+            box(x,y,360,98,bg)
+            text(x,y+31,title,25,c,True,344)
+            text(x,y+68,description,22,INK,False,344)
+        report = ROOT / MODELS[i][2]
+        epoch = json.loads(report.read_text()).get('best_epoch')
+        caption = 'Fixed baseline'
+        if epoch:
+            history = json.loads(report.with_name('history.json').read_text())
+            caption = f'Best epoch · {epoch} of {len(history)}'
+        text(x,1045,caption,23,c,True)
+        line(x,1070,x,1092)
+    line(230,1092,1370,1092)
+    arrow(800,1092,1120)
+    box(800,1120,1500,112,INK)
+    text(800,1156,'Test queries against the test gallery',31,'white',True)
+    text(800,1200,'Select trained checkpoints by validation recall. Rank test results by cosine similarity.',25,'white')
+    for j,(task,_,_) in enumerate(TASKS):
+        x=620+365*j
+        text(x,1275,task,26,INK,True)
+        for k in range(2):
+            text(x-83+k*166,1314,['R@1','R@5'][k],22,GRAY,True)
+    text(240,1297,'Retrieval model',25,INK,True)
+    for i,(name,detail,values) in enumerate(results):
+        y=1344+i*54
+        box(800,y,1500,50,PALE[i])
+        label = ['CLIP ViT-B/32','ResNet-50 + LSTM · Mean','ResNet-50 + LSTM · Attention','ViT-B/16 + GPT-2 Small'][i]
+        text(240,y+25,label,23,COLORS[i],True,377)
+        for j,v in enumerate(values):
+            text(537+365*(j//2)+166*(j%2),y+25,f'{v:.2f}%',24,INK,True)
+    text(800,1592,'R@K counts queries with a correct match in the first K results. Text-to-text search excludes the query itself.',23,GRAY)
+    image.save(ROOT/'flickr8k_flow_week1.png',dpi=(300,300))
+
+
+if __name__ == '__main__':
+    render()

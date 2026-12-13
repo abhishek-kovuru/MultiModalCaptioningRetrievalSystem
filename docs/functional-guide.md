@@ -1,6 +1,6 @@
 # Flickr8k multimodal retrieval
 
-Given an image or a caption, which existing items describe the same scene? This project compares a pretrained CLIP model with a ResNet-50 and LSTM model trained on Flickr8k. The scripts rank existing items and report retrieval scores. They do not generate new captions or serve a live search application.
+Given an image or a caption, which existing items describe the same scene? This guide covers pretrained CLIP, two ResNet-50 and LSTM variants, and ViT-B/16 with GPT-2 Small. The scripts rank existing items and report retrieval scores. They do not generate new captions or serve a live search application.
 
 ## What a successful search looks like
 
@@ -14,19 +14,19 @@ An encoder converts an input into a vector of numbers called an embedding. Each 
 
 ## Two independent ways to rank the same items
 
-| Property | Pretrained CLIP | Model 1 |
+| Property | Pretrained CLIP | ResNet-50 + LSTM |
 | --- | --- | --- |
 | Image encoder | Vision Transformer | Frozen ResNet-50 |
 | Text encoder | Text Transformer | Trainable LSTM |
 | Joint embedding | 512 values per item | 256 values per item |
-| Flickr8k training | None | 10 epochs in the reference run |
+| Flickr8k training | None | 15 epochs in the reference run |
 | Input shared between pipelines | Original images and captions | Same data and index order |
 
-The models answer the same queries independently. Model 1 borrows CLIP’s training objective. It never consumes CLIP vectors or uses CLIP as a teacher. Compare their rankings and recall scores rather than combining vectors from the two spaces.
+The models answer the same queries independently. ResNet-50 + LSTM borrows CLIP’s training objective. It never consumes CLIP vectors or uses CLIP as a teacher. Compare their rankings and recall scores rather than combining vectors from the two spaces.
 
 ## How to use this guide
 
-The next sections follow one example from download through ranking, explain how both encoders learn, and show how to reproduce the reported scores. The repository README contains installation details and the project diagram in flickr8k_flow_week1.png shows both paths.
+The next sections follow one example from download through ranking, explain how both encoders learn, and show how to reproduce the reported scores. The repository README contains installation details and the project diagram in flickr8k_flow_week1.png shows all four paths.
 
 # Data and the pretrained CLIP baseline
 
@@ -36,7 +36,7 @@ download.py fetches fixed Hugging Face revisions of jxie/flickr8k and openai/cli
 
 | Split | Images | Captions | Use |
 | --- | --- | --- | --- |
-| Training | 6,000 | 30,000 | Build vocabulary and update Model 1 |
+| Training | 6,000 | 30,000 | Build vocabulary and update ResNet-50 + LSTM |
 | Validation | 1,000 | 5,000 | Select the best training epoch |
 | Test | 1,000 | 5,000 | Compare both models on held-out items |
 
@@ -66,13 +66,13 @@ A residual network learns changes to a representation. A shortcut carries earlie
 
 prepare_resnet.py loads torchvision’s ImageNet V2 weights and applies their standard image transform. It replaces the classification layer with an identity operation. The pooled output describes the photograph with 2,048 values instead of assigning an ImageNet class.
 
-The backbone stays frozen, so training can reuse its outputs each epoch. For example, model1/train_resnet50.pt stores the training features and filenames. During training, encode_image applies layer normalization, learns a 2,048-to-256 linear projection and converts the result to a unit vector.
+The backbone stays frozen, so training can reuse its outputs each epoch. For example, resnet50_lstm/train_resnet50.pt stores the training features and filenames. During training, encode_image applies layer normalization, learns a 2,048-to-256 linear projection and converts the result to a unit vector.
 
 ## LSTM encodes the words in order
 
 Long Short-Term Memory is a recurrent neural network. At each word, a forget gate controls which previous information remains, an input gate controls what enters memory, and an output gate controls what the hidden state exposes. This lets a later word such as “snow” change how the model represents a scene involving dogs.
 
-| Stage in train_model1.py | What happens to a caption |
+| Stage in the LSTM | What happens to a caption |
 | --- | --- |
 | tokens and vocabulary | Lowercase and keep up to 32 tokens. Include words seen at least twice in training. The reference vocabulary has 4,446 entries including padding and unknown tokens. |
 | data | Convert each token to an ID. Use 1 for unknown words and 0 for padding. Verify the cached filenames match the index order. |
@@ -83,11 +83,11 @@ For example, the caption “Two brown dogs wrestle in the snow” yields seven t
 
 The result is one 256-value vector for the whole sentence. The LSTM reads an existing caption. A caption generator would also need a way to predict and emit successive words.
 
-# How Model 1 learns to match pairs
+# How ResNet-50 + LSTM learns to match pairs
 
 ## Building a training batch
 
-train_model1.py shuffles 6,000 image indices each epoch. A full batch contains 128 distinct images and one caption per image. Each image starts at a random caption and advances by one each epoch. Over ten epochs, each of its five captions appears twice.
+train_resnet50_lstm.py shuffles 6,000 image indices each epoch. A full batch contains 128 distinct images and one caption per image. Each image starts at a random caption and advances by one each epoch. Over 15 epochs, each of its five captions appears three times.
 
 The rotation keeps two correct captions for the same photograph from competing as negatives within one batch. Captions from different images can still describe similar scenes. The loss treats those pairs as negatives because their image IDs differ.
 
@@ -109,7 +109,7 @@ The model divides similarities by a learned temperature, initially 0.07. A small
 
 AdamW uses a learning rate of 0.001. Training clips the gradient norm at 1 and bounds the similarity multiplier between 1 and 100. It updates the word embeddings, LSTM, normalization and projection layers, and temperature. The frozen ResNet never receives gradients.
 
-After each epoch, the training loop sums the four validation recalls for image-to-text and text-to-image at ranks 1 and 5. The highest sum wins. Epoch 10 won with 127.04 combined points. The checkpoint stores the model state, vocabulary, epoch, loss and validation results. It contains no optimizer state for resuming training.
+After each epoch, the training loop sums the four validation recalls for image-to-text and text-to-image at ranks 1 and 5. The highest sum wins. Epoch 11 won with 130.24 combined points. The checkpoint stores the model state, vocabulary, epoch, loss and validation results. It contains no optimizer state for resuming training.
 
 # How to read the retrieval results
 
@@ -127,17 +127,17 @@ This query misses at rank 1 and succeeds within the first five results. The seco
 
 ## Test results
 
-| Retrieval direction | CLIP R@1 | CLIP R@5 | Model 1 R@1 | Model 1 R@5 |
+| Retrieval direction | CLIP R@1 | CLIP R@5 | LSTM R@1 | LSTM R@5 |
 | --- | --- | --- | --- | --- |
-| Image to text | 70.90% | 91.90% | 22.30% | 49.40% |
-| Text to image | 53.66% | 80.72% | 16.44% | 40.82% |
-| Text to text | 57.62% | 78.52% | 42.52% | 67.10% |
+| Image to text | 70.90% | 91.90% | 22.20% | 50.30% |
+| Text to image | 53.66% | 80.72% | 16.04% | 40.06% |
+| Text to text | 57.62% | 78.52% | 42.92% | 67.40% |
 
-CLIP placed a correct caption first for 709 of 1,000 images. Model 1 did so for 223. Both used test queries against the test gallery. The difference reflects the entire training setup, including prior training data and architecture. It cannot isolate the effect of replacing one encoder.
+CLIP placed a correct caption first for 709 of 1,000 images. ResNet-50 + LSTM did so for 222. Both used test queries against the test gallery. The difference reflects the entire training setup, including prior training data and architecture. It cannot isolate the effect of replacing one encoder.
 
 ## How ranking and labels work
 
-retrieval.py flattens the five captions per image and repeats each image ID five times. Image-to-text scores form a 1,000 × 5,000 matrix. Transposing it gives the reverse search. Model 1 uses PyTorch topk for these directions and reuses retrieval.recall for text-to-text.
+retrieval.py flattens the five captions per image and repeats each image ID five times. Image-to-text scores form a 1,000 × 5,000 matrix. Transposing it gives the reverse search. ResNet-50 + LSTM uses PyTorch topk for these directions and reuses retrieval.recall for text-to-text.
 
 Text-to-text search excludes the query itself. A similar caption from a different photograph counts as a miss. For image-to-image search, removing the query leaves no labeled positives. The CLIP report therefore records null rather than zero.
 
@@ -150,20 +150,42 @@ Run commands from the repository root. The reference run used Python 3.15 on App
 | Command | Expected outcome |
 | --- | --- |
 | python download.py | Four dataset shards and local CLIP files. Rerun after an interrupted download. |
-| python extract.py | Three split directories with embeddings and index files. Model 1 also needs these indices. |
+| python extract.py | Three split directories with embeddings and index files. ResNet-50 + LSTM also needs these indices. |
 | python verify.py | Three successful checks. Each matched average exceeds the shifted average. |
 | python retrieval.py | CLIP percentages in features/test/recall_percent.json. |
 | python prepare_resnet.py | Three feature caches. Torchvision retrieves the ResNet weights on first use if absent. |
-| python train_model1.py --epochs 10 | Saves model1/history.json and model1/best.pt, reloads the best epoch and writes model1/test.json. |
+| python train_resnet50_lstm.py --epochs 15 | Saves resnet50_lstm/history.json and resnet50_lstm/best.pt, reloads the best epoch and writes resnet50_lstm/test.json. |
 
 ## Repeat evaluation without training
 
-Run python retrieval.py for CLIP. For Model 1, run python train_model1.py --test-only with best.pt, test_resnet50.pt and the test index present. A fresh clone includes reference JSON results but excludes the local datasets, embeddings and checkpoint. Running training again replaces the previous checkpoint and history.
+Run python retrieval.py for CLIP. For ResNet-50 + LSTM, run python train_resnet50_lstm.py --test-only with best.pt, test_resnet50.pt and the test index present. A fresh clone includes reference JSON results but excludes the local datasets, embeddings and checkpoint. Running training again replaces the previous checkpoint and history.
 
 If the image path assertion fails, check that the indices and caches came from the same dataset revision and row order. After changing the ResNet weights or transforms, move the old caches aside and regenerate them. The cache check only compares paths.
 
 ## Figures and reproducibility
 
-render_results.py reads both test reports and writes flickr8k_retrieval.png. render_flow.py produces flickr8k_flow.png. The repository includes the earlier diagram as flickr8k_flow_week1.png. Both rendering scripts use macOS fonts and are optional.
+render_results.py reads all four test reports and writes flickr8k_retrieval.png. The optional render_flow.py script uses macOS fonts to produce the four-model diagram in flickr8k_flow_week1.png.
 
-CLIP extraction uses half precision on Apple MPS and float32 on CPU. Model 1 chooses CUDA, MPS or CPU. Training sets the PyTorch seed to 42. Small changes in numerical precision or hardware can change rankings, especially for nearly tied candidates.
+CLIP extraction uses half precision on Apple MPS and float32 on CPU. ResNet-50 + LSTM chooses CUDA, MPS or CPU. Training sets the PyTorch seed to 42. Small changes in numerical precision or hardware can change rankings, especially for nearly tied candidates.
+
+# Additional retrieval models
+
+## ResNet 50 and LSTM with attention
+
+train_resnet50_lstm_attention.py shares frozen image features with the mean pooling baseline. It scores each LSTM state with a 128-unit layer and a scalar projection. A masked softmax excludes padding and weights the remaining states. Validation selected epoch 11.
+
+## ViT and GPT 2
+
+download_vit_gpt2.py fetches ViT-B/16 and GPT-2 Small. prepare_vit_gpt2.py saves image CLS vectors and caption vectors from the final non-padding token. verify_vit_gpt2.py checks the pairs against Flickr8k. train_vit_gpt2.py learns projections from 768 to 256 dimensions while both encoders remain frozen. Validation selected epoch 15.
+
+## Comparing the trained models
+
+| Retrieval direction | Attention R@1 | Attention R@5 | ViT R@1 | ViT R@5 |
+| --- | --- | --- | --- | --- |
+| Image to text | 23.80% | 49.20% | 25.50% | 56.30% |
+| Text to image | 16.92% | 42.20% | 15.68% | 41.08% |
+| Text to text | 43.76% | 67.34% | 33.22% | 58.64% |
+
+On the same test split, ViT-B/16 + GPT-2 Small led the three trained models for image-to-text retrieval. Attention pooling led text-to-text R@1 and mean pooling led R@5. Pretrained CLIP led all six metrics across the four systems. See flickr8k_retrieval.png for the full comparison.
+
+Run either training script with --epochs 15 after preparing the corresponding features. Use --test-only to load a saved checkpoint. Each model stores its own best.pt, history.json and test.json under resnet50_lstm_attention/ or vit_gpt2/.
